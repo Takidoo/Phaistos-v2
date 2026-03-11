@@ -1,0 +1,67 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Roles {
+  Author
+  Admin
+}
+
+model Users {
+  id       Int      @id @default(autoincrement())
+  username String   @unique
+  password String
+  role     Roles    @default(Author)
+  stands   Stands[]
+}
+
+model Players {
+  id            String           @id @default(uuid())
+  username      String           @unique
+  creation_date DateTime         @default(now())
+  progress      PlayerProgress[]
+}
+
+model Stands {
+  id      String @id @default(uuid())
+  ownerId Int
+  name    String
+  tease String?
+  description String?
+  steps   Steps[]
+  players PlayerProgress[]
+
+  owner Users @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+}
+
+model Steps {
+  id       String @id @default(uuid())
+  standId  String
+  question String
+  choices  String[]
+  answer   Int
+  order    Int
+
+  stand Stands @relation(fields: [standId], references: [id], onDelete: Cascade)
+
+  @@index([standId]) 
+}
+
+model PlayerProgress {
+  id          String  @id @default(uuid())
+  playerId    String
+  standId     String
+  currentStep Int     @default(0)
+  isCompleted Boolean @default(false)
+
+  player Players @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  stand  Stands  @relation(fields: [standId], references: [id], onDelete: Cascade)
+
+  @@unique([playerId, standId])
+
+}
