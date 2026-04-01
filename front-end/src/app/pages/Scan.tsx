@@ -1,58 +1,39 @@
 import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router";
-import { ScanLine, Sparkles, Keyboard, AlertCircle, Camera, ChevronDown } from "lucide-react";
-import { Html5QrcodeScanner, Html5Qrcode } from "html5-qrcode";
+import { ScanLine, Sparkles, Keyboard, AlertCircle } from "lucide-react";
+import { Html5QrcodeScanner, Html5QrcodeScanType } from "html5-qrcode";
 
 const API_BASE_URL = "/v1";
 
 export function Scan() {
   const navigate = useNavigate();
   const scannerRef = useRef<Html5QrcodeScanner | null>(null);
-  const [isScanning, setIsScanning] = useState(false);
   const [manualMode, setManualMode] = useState(false);
+  const [isScanning, setIsScanning] = useState(false);
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
-  const [cameraStarted, setCameraStarted] = useState(false);
-  const [cameraReady, setCameraReady] = useState(false);
-  const [availableCameras, setAvailableCameras] = useState<any[]>([]);
-  const [selectedCameraId, setSelectedCameraId] = useState<string>("");
-  const [showCameraSelector, setShowCameraSelector] = useState(false);
+  // Evite plusieurs déclenchements du callback sur un même QR.
+  const isProcessingRef = useRef(false);
 
   // Initialiser le scanner QR au montage ou changement de mode
   useEffect(() => {
     const initScanner = async () => {
-      if (manualMode || !cameraStarted) {
-        // Mode manuel ou caméra pas démarrée - arrêter le scanner
+      if (manualMode) {
+        // Mode manuel - arrêter le scanner si actif
         if (scannerRef.current) {
           try {
             await scannerRef.current.clear();
           } catch {}
           scannerRef.current = null;
         }
-        setCameraReady(false);
         return;
       }
 
       // Mode caméra - initialiser le scanner
-      if (!document.getElementById("qr-scanner")) {
-        return;
-      }
+      if (!document.getElementById("qr-scanner")) return;
 
       try {
-        // Récupérer les caméras disponibles
-        const cameras = await Html5Qrcode.getCameras();
-        if (cameras && cameras.length > 0) {
-          setAvailableCameras(cameras);
-          
-          // Préférer la caméra arrière (environment)
-          let preferredCamera = cameras.find((cam: any) => cam.label.toLowerCase().includes('back') || cam.label.toLowerCase().includes('arrière'));
-          if (!preferredCamera) {
-            preferredCamera = cameras[cameras.length - 1]; // Souvent la caméra arrière est la dernière
-          }
-          setSelectedCameraId(preferredCamera.id);
-        }
-
         if (scannerRef.current) {
           try {
             await scannerRef.current.clear();
@@ -62,7 +43,13 @@ export function Scan() {
         const config = { 
           fps: 10, 
           qrbox: { width: 250, height: 250 },
-          facingMode: "environment" // Préférer la caméra arrière
+          // Forcer la caméra arrière si disponible (fallback si le navigateur ignore "exact")
+          videoConstraints: { facingMode: { ideal: "environment" } },
+          // Si l'utilisateur a déjà accordé la permission, démarrer automatiquement sur la dernière caméra
+          rememberLastUsedCamera: true,
+          disableFlip: false,
+          // Réduire l'interface à la seule lecture caméra (pas de mode fichier)
+          supportedScanTypes: [Html5QrcodeScanType.SCAN_TYPE_CAMERA],
         };
 
         scannerRef.current = new Html5QrcodeScanner(
@@ -79,13 +66,9 @@ export function Scan() {
             // Ignorer les erreurs de scan
           }
         );
-
-        setCameraReady(true);
       } catch (err: any) {
         console.error("Erreur scanner:", err);
         setError(`Erreur: ${err?.message || 'impossible d\'accéder à la caméra'}`);
-        setCameraStarted(false);
-        setCameraReady(false);
       }
     };
 
@@ -96,26 +79,14 @@ export function Scan() {
         scannerRef.current.clear().catch(() => {});
       }
     };
-  }, [manualMode, cameraStarted]);
-
-  // Démarrer la caméra à la demande
-  const startCamera = () => {
-    setError("");
-    setCameraStarted(true);
-  };
-
-  // Arrêter la caméra
-  const stopCamera = () => {
-    if (scannerRef.current) {
-      scannerRef.current.clear().catch(() => {});
-      scannerRef.current = null;
-    }
-    setCameraStarted(false);
-    setCameraReady(false);
-  };
+  }, [manualMode]);
 
   // Traiter un QR code scanné
   const handleQRCodeScanned = async (qrValue: string) => {
+    if (isProcessingRef.current) return;
+
+    isProcessingRef.current = true;
+
     try {
       let standId = qrValue;
 
@@ -138,13 +109,14 @@ export function Scan() {
       // Arrêter le scanner
       if (scannerRef.current) {
         await scannerRef.current.clear();
-        setCameraStarted(false);
       }
 
       // Débloquer la quête
       await unlockQuest(standId);
-    } catch (err) {
+    } catch {
       setError("Erreur lors du traitement du QR code");
+    } finally {
+      isProcessingRef.current = false;
     }
   };
 
@@ -169,12 +141,10 @@ export function Scan() {
       } else {
         setError(data.error || "Erreur lors du déblocage");
         setIsScanning(false);
-        setCameraStarted(false);
       }
     } catch {
       setError("Erreur de connexion au serveur");
       setIsScanning(false);
-      setCameraStarted(false);
     }
   };
 
@@ -228,31 +198,11 @@ export function Scan() {
           className="relative w-full max-w-sm mb-6"
         >
           {/* Scanner QR - conteneur avec hauteur fixe */}
-          {cameraStarted ? (
-            <div
-              id="qr-scanner"
-              className="rounded-2xl overflow-hidden border-2 border-[#d4af37]/30 w-full"
-              style={{ minHeight: "400px" }}
-            ></div>
-          ) : (
-            <motion.button
-              onClick={startCamera}
-              className="w-full relative h-[400px] rounded-2xl overflow-hidden border-2 border-[#d4af37]/30"
-              whileHover={{ scale: 1.02 }}
-              whileTap={{ scale: 0.98 }}
-            >
-              <div className="absolute inset-0 bg-gradient-to-br from-[#1a1f3a]/90 to-[#2d1b4e]/90 flex flex-col items-center justify-center">
-                <motion.div
-                  animate={{ scale: [1, 1.2, 1] }}
-                  transition={{ duration: 2, repeat: Infinity }}
-                >
-                  <Camera className="w-16 h-16 text-[#d4af37] mb-4" />
-                </motion.div>
-                <p className="text-[#e8e8f0] font-semibold">Démarrer la caméra</p>
-                <p className="text-[#b8b8c8] text-xs mt-2">Cliquez pour accéder à votre caméra</p>
-              </div>
-            </motion.button>
-          )}
+          <div
+            id="qr-scanner"
+            className="rounded-2xl overflow-hidden border-2 border-[#d4af37]/30 w-full"
+            style={{ minHeight: "400px" }}
+          ></div>
 
           {/* Spinner de chargement */}
           {isScanning && (
@@ -420,13 +370,9 @@ export function Scan() {
           animate={{ opacity: 1 }}
           transition={{ delay: 0.6 }}
           onClick={() => {
-            if (scannerRef.current && cameraStarted) {
-              scannerRef.current
-                .clear()
-                .catch(() => {})
-                .finally(() => {
-                  setCameraStarted(false);
-                });
+            // Si on passe en manuel, on coupe la caméra
+            if (!manualMode && scannerRef.current) {
+              scannerRef.current.clear().catch(() => {});
             }
             setManualMode(!manualMode);
             setCode("");

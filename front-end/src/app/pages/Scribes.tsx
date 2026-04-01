@@ -1,34 +1,114 @@
 import { motion } from "motion/react";
-import { useState } from "react";
-import { User, Trophy, Settings, Moon, Sun, Shield, Edit2, Check, Zap, Target, ArrowLeft, Crown } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { User, Trophy, Moon, Sun, Shield, Edit2, Check, Target, Loader2 } from "lucide-react";
 import { useTheme } from "../contexts/ThemeContext";
-import { useProgress } from "../contexts/ProgressContext";
 import { useNavigate } from "react-router";
+
+interface PlayerProfile {
+  username: string;
+  totalPoints: number;
+  completedQuests: number;
+  totalQuests: number;
+  rank: string;
+}
 
 export function Scribes() {
   const { theme, toggleTheme } = useTheme();
-  const { progress, updateUsername } = useProgress();
   const navigate = useNavigate();
   const [isEditingName, setIsEditingName] = useState(false);
-  const [tempName, setTempName] = useState(progress.username);
-  const [adminCode, setAdminCode] = useState("");
-  const [showAdminInput, setShowAdminInput] = useState(false);
+  const [tempName, setTempName] = useState("");
+  const [profile, setProfile] = useState<PlayerProfile | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [isSavingName, setIsSavingName] = useState(false);
+  const [error, setError] = useState("");
+  const [message, setMessage] = useState("");
 
-  const handleSaveName = () => {
-    updateUsername(tempName);
-    setIsEditingName(false);
-  };
+  const fetchProfile = async () => {
+    const token = localStorage.getItem("playerToken");
+    if (!token) {
+      navigate("/create-player", { replace: true });
+      return;
+    }
 
-  const handleAdminAccess = () => {
-    if (adminCode.toUpperCase() === "PHAISTOS") {
-      navigate("/admin");
-    } else {
-      alert("Code administrateur incorrect");
-      setAdminCode("");
+    try {
+      const response = await fetch("/v1/player/me", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          localStorage.removeItem("playerToken");
+          navigate("/create-player", { replace: true });
+          return;
+        }
+        throw new Error(data.error || "Impossible de charger le profil");
+      }
+
+      setProfile(data);
+      setTempName(data.username);
+    } catch (err: any) {
+      setError(err.message || "Erreur de connexion au serveur");
+    } finally {
+      setLoading(false);
     }
   };
 
-  const progressPercentage = (progress.completedQuests.length / progress.totalQuests) * 100;
+  useEffect(() => {
+    fetchProfile();
+  }, []);
+
+  const handleSaveName = async () => {
+    if (!profile || isSavingName) return;
+
+    const token = localStorage.getItem("playerToken");
+    if (!token) {
+      navigate("/create-player", { replace: true });
+      return;
+    }
+
+    setIsSavingName(true);
+    setError("");
+    setMessage("");
+
+    try {
+      const response = await fetch("/v1/player/me", {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ username: tempName }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || "Impossible de mettre à jour le pseudo");
+      }
+
+      setProfile((prev) => (prev ? { ...prev, username: data.username } : prev));
+      setTempName(data.username);
+      setIsEditingName(false);
+      setMessage("Pseudo mis à jour avec succès");
+    } catch (err: any) {
+      setError(err.message || "Erreur de connexion au serveur");
+    } finally {
+      setIsSavingName(false);
+    }
+  };
+
+  const completedQuests = profile?.completedQuests ?? 0;
+  const totalQuests = profile?.totalQuests ?? 0;
+  const progressPercentage = totalQuests > 0 ? (completedQuests / totalQuests) * 100 : 0;
+
+  if (loading) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <Loader2 className="w-8 h-8 text-[var(--color-gold)] animate-spin" />
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen px-4 py-8">
@@ -76,6 +156,18 @@ export function Scribes() {
       </motion.div>
 
       <div className="max-w-lg mx-auto space-y-4">
+        {error && (
+          <div className="p-3 bg-red-500/20 border border-red-500/40 rounded-lg text-red-200 text-sm">
+            {error}
+          </div>
+        )}
+
+        {message && (
+          <div className="p-3 bg-green-500/20 border border-green-500/40 rounded-lg text-green-200 text-sm">
+            {message}
+          </div>
+        )}
+
         {/* Carte de profil */}
         <motion.div
           initial={{ opacity: 0, y: 20 }}
@@ -111,20 +203,21 @@ export function Scribes() {
                     />
                     <button
                       onClick={handleSaveName}
-                      className="p-1 text-[var(--color-gold)] hover:scale-110 transition-transform"
+                      disabled={isSavingName}
+                      className="p-1 text-[var(--color-gold)] hover:scale-110 transition-transform disabled:opacity-50"
                     >
-                      <Check className="w-4 h-4" />
+                      {isSavingName ? <Loader2 className="w-4 h-4 animate-spin" /> : <Check className="w-4 h-4" />}
                     </button>
                   </div>
                 ) : (
                   <div className="flex items-center gap-2">
                     <h2 className="text-xl text-[var(--color-text-primary)]">
-                      {progress.username}
+                      {profile?.username || "Voyageur"}
                     </h2>
                     <button
                       onClick={() => {
                         setIsEditingName(true);
-                        setTempName(progress.username);
+                        setTempName(profile?.username || "");
                       }}
                       className="p-1 text-[var(--color-gold)] hover:scale-110 transition-transform"
                     >
@@ -132,7 +225,7 @@ export function Scribes() {
                     </button>
                   </div>
                 )}
-                <p className="text-[var(--color-cyan)] text-sm">{progress.rank}</p>
+                <p className="text-[var(--color-cyan)] text-sm">{profile?.rank || "Novice"}</p>
               </div>
             </div>
 
@@ -143,7 +236,7 @@ export function Scribes() {
                   <Trophy className="w-4 h-4 text-[var(--color-gold)]" />
                   <span className="text-[var(--color-text-secondary)] text-xs">Points</span>
                 </div>
-                <p className="text-2xl text-[var(--color-gold)] font-bold">{progress.totalPoints}</p>
+                <p className="text-2xl text-[var(--color-gold)] font-bold">{profile?.totalPoints ?? 0}</p>
                 <p className="text-xs text-[var(--color-text-secondary)] mt-1">points totaux</p>
               </div>
 
@@ -153,7 +246,7 @@ export function Scribes() {
                   <span className="text-[var(--color-text-secondary)] text-xs">Quêtes</span>
                 </div>
                 <p className="text-2xl text-[var(--color-cyan)] font-bold">
-                  {progress.completedQuests.length}/{progress.totalQuests}
+                  {completedQuests}/{totalQuests}
                 </p>
                 <p className="text-xs text-[var(--color-text-secondary)] mt-1">complétées</p>
               </div>
@@ -188,45 +281,15 @@ export function Scribes() {
             <h3 className="text-[var(--color-text-primary)]">Accès Administrateur</h3>
           </div>
 
-          {!showAdminInput ? (
-            <button
-              onClick={() => setShowAdminInput(true)}
-              className="w-full py-2 px-4 bg-[var(--color-purple)]/20 hover:bg-[var(--color-purple)]/30 border border-[var(--color-purple)]/30 rounded-lg text-[var(--color-purple)] text-sm transition-colors"
-            >
-              Connexion Organisateur
-            </button>
-          ) : (
-            <div className="space-y-3">
-              <input
-                type="password"
-                value={adminCode}
-                onChange={(e) => setAdminCode(e.target.value)}
-                placeholder="Code administrateur"
-                className="w-full bg-[var(--bg-primary)] border border-[var(--color-purple)]/30 rounded-lg px-4 py-2 text-[var(--color-text-primary)] text-sm placeholder:text-[var(--color-text-secondary)]/50 focus:outline-none focus:border-[var(--color-purple)]"
-                onKeyDown={(e) => e.key === "Enter" && handleAdminAccess()}
-              />
-              <div className="flex gap-2">
-                <button
-                  onClick={handleAdminAccess}
-                  className="flex-1 py-2 px-4 bg-gradient-to-r from-[var(--color-purple)] to-[var(--color-cyan)] rounded-lg text-white text-sm hover:opacity-90 transition-opacity"
-                >
-                  Accéder
-                </button>
-                <button
-                  onClick={() => {
-                    setShowAdminInput(false);
-                    setAdminCode("");
-                  }}
-                  className="px-4 py-2 bg-[var(--bg-primary)] border border-[var(--border-primary)] rounded-lg text-[var(--color-text-secondary)] text-sm hover:bg-[var(--bg-primary)]/50 transition-colors"
-                >
-                  Annuler
-                </button>
-              </div>
-              <p className="text-[var(--color-text-secondary)] text-xs text-center">
-                Code: PHAISTOS
-              </p>
-            </div>
-          )}
+          <button
+            onClick={() => {
+              const hasAdminToken = !!localStorage.getItem("adminToken");
+              navigate(hasAdminToken ? "/admin" : "/admin-login");
+            }}
+            className="w-full py-2 px-4 bg-[var(--color-purple)]/20 hover:bg-[var(--color-purple)]/30 border border-[var(--color-purple)]/30 rounded-lg text-[var(--color-purple)] text-sm transition-colors"
+          >
+            Connexion Organisateur Sécurisée
+          </button>
         </motion.div>
       </div>
     </div>
