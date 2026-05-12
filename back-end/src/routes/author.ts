@@ -1,11 +1,13 @@
 import { Router } from "express";
-import { createStand,login, addStep } from "../controllers/author";
 import { isValidUser } from "../middlewares/auth";
+import { validate } from "../middlewares/validate";
+import { loginSchema, createStandSchema, addStepSchema } from "../schemas/author";
+import * as ctrl from "../controllers/author";
 
 const router = Router();
 
-router.post("/createStand", isValidUser, createStand)
-router.post("/addStep", isValidUser, addStep)
-router.post("/login", login)
+router.post("/login", validate(loginSchema), ctrl.login);
+router.post("/createStand", isValidUser, validate(createStandSchema), ctrl.createStand);
+router.post("/addStep", isValidUser, validate(addStepSchema), ctrl.addStep);
 
 export default router;

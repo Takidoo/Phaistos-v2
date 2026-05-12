@@ -1,65 +1,48 @@
-import { Request, Response, NextFunction } from 'express';
-import jwt from 'jsonwebtoken';
-import { prisma } from '../../prisma/prisma';
+import { RequestHandler } from "express";
+import { verifyToken } from "../lib/jwt";
+import { prisma } from "../lib/prisma";
+import { AppError } from "./errorHandler";
 
-export const isValidPlayer = (req: Request, res: Response, next: NextFunction) => {
- const authHeader = req.headers.authorization;
- const token = authHeader && authHeader.split(' ')[1];
-
- if (!token) {
-    return res.status(401).json({error: "Token Manquant"});
- }
-
- try {
-    const key = process.env["JWT_SECRET"] || "default_key";
-    const decoded = jwt.verify(token, key);
-    (req as any).player = decoded;
-    next();
- } catch (error) {
-    res.status(403).json({error: "Token Invalide"});
- }
+function extractToken(authHeader: string | undefined): string {
+  if (!authHeader?.startsWith("Bearer ")) {
+    throw new AppError(401, "Token manquant.");
+  }
+  return authHeader.slice(7);
 }
 
-export const isAdmin = async (req: Request, res: Response, next: NextFunction) => {
- const authHeader = req.headers.authorization;
- const token = authHeader && authHeader.split(' ')[1];
+export const isValidUser: RequestHandler = (req, _res, next) => {
+  try {
+    const token = extractToken(req.headers.authorization);
+    const payload = verifyToken(token);
+    req.user = { id: payload.id as number, username: payload.username as string };
+    next();
+  } catch (err) {
+    next(err instanceof AppError ? err : new AppError(403, "Token invalide."));
+  }
+};
 
- if (!token) {
-    return res.status(401).json({error: "Token Manquant"});
- }
+export const isValidPlayer: RequestHandler = (req, _res, next) => {
+  try {
+    const token = extractToken(req.headers.authorization);
+    const payload = verifyToken(token);
+    req.player = { id: payload.id as string, username: payload.username as string };
+    next();
+  } catch (err) {
+    next(err instanceof AppError ? err : new AppError(403, "Token invalide."));
+  }
+};
 
- try {
-    const key = process.env["JWT_SECRET"] || "default_key";
-    const decoded = jwt.verify(token, key);
-    const user = await prisma.users.findUnique({
-      where: {id: (decoded as any).id}
-   });
-    
-    if (!user || user.role === "Author") {
-      return res.status(403).json({error: "Accès refusé"});
+export const isAdmin: RequestHandler = async (req, _res, next) => {
+  try {
+    const token = extractToken(req.headers.authorization);
+    const payload = verifyToken(token);
+    const user = await prisma.users.findUnique({ where: { id: payload.id as number } });
+    if (!user || user.role !== "Admin") {
+      throw new AppError(403, "Accès réservé aux administrateurs.");
     }
-    
-    (req as any).user = decoded;
+    req.user = { id: user.id, username: user.username };
     next();
- } catch (error) {
-    res.status(403).json({error: "Token Invalide"});
- }
-}
-
-export const isValidUser = (req: Request, res: Response, next: NextFunction) => {
- const authHeader = req.headers.authorization;
- const token = authHeader && authHeader.split(' ')[1];
-
- if (!token) {
-    return res.status(401).json({error: "Token Manquant"});
- }
-
- try {
-    const key = process.env["JWT_SECRET"] || "default_key";
-    const decoded = jwt.verify(token, key);
-    (req as any).user = decoded;
-    next();
- } catch (error) {
-    res.status(403).json({error: "Token Invalide"});
- }
-}
+  } catch (err) {
+    next(err instanceof AppError ? err : new AppError(403, "Token invalide."));
+  }
+};
