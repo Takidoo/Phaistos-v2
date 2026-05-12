@@ -434,7 +434,7 @@ export function Admin() {
   };
 
   const getUnlockLink = (standId: string) => {
-    return `http://10.6.1.213:5173/unlock-quest?standId=${standId}`;
+    return `${window.location.origin}/unlock-quest?standId=${standId}`;
   };
 
   const copyToClipboard = (text: string) => {

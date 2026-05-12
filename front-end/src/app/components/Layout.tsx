@@ -1,12 +1,26 @@
 import { Outlet, Link, useLocation, useNavigate } from "react-router";
 import { Home, Scroll, Users } from "lucide-react";
 import { motion } from "motion/react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, useMemo } from "react";
+
+const PARTICLE_COUNT = 16;
 
 export function Layout() {
   const location = useLocation();
   const navigate = useNavigate();
   const [isLoading, setIsLoading] = useState(true);
+
+  const particles = useMemo(
+    () =>
+      Array.from({ length: PARTICLE_COUNT }, (_, i) => ({
+        id: i,
+        left: `${(i * 6.25 + Math.sin(i) * 30 + 50) % 100}%`,
+        top: `${(i * 5.3 + Math.cos(i) * 25 + 50) % 100}%`,
+        duration: 3 + (i % 5) * 0.4,
+        delay: (i % 8) * 0.25,
+      })),
+    []
+  );
 
   useEffect(() => {
     const playerToken = localStorage.getItem("playerToken");
@@ -19,7 +33,7 @@ export function Layout() {
   if (isLoading) {
     return (
       <div className="min-h-screen bg-gradient-to-b from-[#0a0e27] via-[#1a1f3a] to-[#2d1b4e] flex items-center justify-center">
-        <motion.div animate={{ rotate: 360 }} transition={{ duration: 2, repeat: Infinity }}>
+        <motion.div animate={{ rotate: 360 }} transition={{ duration: 2, repeat: Infinity, ease: "linear" }}>
           <div className="w-8 h-8 border-4 border-[#d4af37] border-t-[#00d9ff] rounded-full" />
         </motion.div>
       </div>
@@ -32,52 +46,44 @@ export function Layout() {
     { path: "/scribes", icon: Users, label: "Scribes" },
   ];
 
+  const getIsActive = (path: string) =>
+    path === "/" ? location.pathname === "/" : location.pathname.startsWith(path);
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-[#0a0e27] via-[#1a1f3a] to-[#2d1b4e] relative overflow-hidden">
-      {/* Particles d'ambiance */}
-      <div className="fixed inset-0 overflow-hidden pointer-events-none">
-        {[...Array(20)].map((_, i) => (
+      <div className="fixed inset-0 overflow-hidden pointer-events-none" aria-hidden="true">
+        {particles.map((p) => (
           <motion.div
-            key={i}
-            className="absolute w-1 h-1 bg-[#00d9ff] rounded-full opacity-40"
-            style={{
-              left: `${Math.random() * 100}%`,
-              top: `${Math.random() * 100}%`,
-            }}
-            animate={{
-              y: [0, -30, 0],
-              opacity: [0.2, 0.6, 0.2],
-              scale: [1, 1.5, 1],
-            }}
-            transition={{
-              duration: 3 + Math.random() * 2,
-              repeat: Infinity,
-              delay: Math.random() * 2,
-            }}
+            key={p.id}
+            className="absolute w-1 h-1 bg-[#00d9ff] rounded-full"
+            style={{ left: p.left, top: p.top }}
+            animate={{ y: [0, -28, 0], opacity: [0.15, 0.5, 0.15], scale: [1, 1.4, 1] }}
+            transition={{ duration: p.duration, repeat: Infinity, delay: p.delay, ease: "easeInOut" }}
           />
         ))}
       </div>
 
-      {/* Contenu principal */}
       <main className="relative z-10 pb-20 min-h-screen">
         <Outlet />
       </main>
 
-      {/* Navigation inférieure */}
-      <nav className="fixed bottom-0 left-0 right-0 z-50 bg-gradient-to-t from-[#0a0e27] to-[#1a1f3a]/95 border-t border-[#d4af37]/20 backdrop-blur-lg safe-area-bottom">
+      <nav
+        aria-label="Navigation principale"
+        className="fixed bottom-0 left-0 right-0 z-50 bg-gradient-to-t from-[#0a0e27] to-[#1a1f3a]/95 border-t border-[#d4af37]/20 backdrop-blur-lg safe-area-bottom"
+      >
         <div className="max-w-md mx-auto px-4 py-3">
           <div className="flex justify-around items-center">
             {navItems.map((item) => {
-              const isActive = location.pathname === item.path;
+              const isActive = getIsActive(item.path);
               const Icon = item.icon;
 
               return (
                 <Link
                   key={item.path}
                   to={item.path}
-                  className="relative flex flex-col items-center gap-1 group"
+                  aria-current={isActive ? "page" : undefined}
+                  className="relative flex flex-col items-center gap-1 group min-w-[4rem]"
                 >
-                  {/* Lueur magique sur item actif */}
                   {isActive && (
                     <motion.div
                       layoutId="navGlow"
@@ -103,10 +109,8 @@ export function Layout() {
                   </div>
 
                   <span
-                    className={`text-xs transition-colors duration-300 ${
-                      isActive
-                        ? "text-[#d4af37]"
-                        : "text-[#b8b8c8] group-hover:text-[#00d9ff]"
+                    className={`text-xs font-cinzel tracking-wide transition-colors duration-300 ${
+                      isActive ? "text-[#d4af37]" : "text-[#b8b8c8] group-hover:text-[#00d9ff]"
                     }`}
                   >
                     {item.label}
